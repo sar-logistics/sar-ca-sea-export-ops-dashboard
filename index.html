@@ -4756,7 +4756,8 @@ function renderUnbilledRev() {
   const _kpiRow = document.querySelector('#page-unbilled-rev .kpi-row');
   if (_kpiRow) _kpiRow.style.display = showScorecards(view) ? '' : 'none';
   // Canada: built only from estimatedvsactual (no JPA). Period = ETD/ETA column.
-  const filtered   = filterByDate(caEvaJobsPool(), pageId);
+  // Only jobs whose ETD/ETA New is on or before today − 3 days (revenue has had 3 days to be billed)
+  const filtered   = filterByDate(caEvaJobsPool(), pageId).filter(r => caEtdEtaNewAtLeastDaysAgo(r, 3));
   populateFilters(pageId, filtered);
   const filteredDD = applyAdditionalFilters(applyDropdownFilters(filtered, pageId), pageId);
   // Same as USA: a job is flagged when the SUM of its charge lines' Unbilled Revenue is > 0
