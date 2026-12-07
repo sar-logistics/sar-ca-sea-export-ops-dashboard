@@ -2213,6 +2213,15 @@ function caDaysSinceSob(r) {
 // (lines like +250 / -250 still count, even though they net to 0)
 function caHasUnbilledRev(r)  { return (Number(r.evaUnbilledRevLines)  || 0) > 0 || nzAmt(r.unbilledRevenue); }
 function caHasUnpostedCost(r) { return (Number(r.evaUnbilledCostLines) || 0) > 0 || nzAmt(r.unpostedCost); }
+// ETD/ETA New (periodDate: ETD/ETA (Fallback), Job Date for General jobs) is at least `days` days ago.
+// Jobs without a valid date are left out.
+function caEtdEtaNewAtLeastDaysAgo(r, days) {
+  const raw = r.periodDate || r.etdEtaNew || r.etdEta || r.jobDate;
+  const d = raw ? new Date(raw) : null;
+  if (!d || isNaN(d)) return false;
+  const cutoff = new Date(); cutoff.setHours(0,0,0,0); cutoff.setDate(cutoff.getDate() - days);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()) <= cutoff;
+}
 function caRevNotBilled(r)  { const n = caDaysSinceSob(r); return caHasUnbilledRev(r)  && n !== null && n > 3; }
 function caCostNotPosted(r) { const n = caDaysSinceSob(r); return caHasUnpostedCost(r) && n !== null && n > 7; }
 // Revenue Not Billed / Cost Not Posted reports: jobs straight from estimatedvsactual.
@@ -4761,7 +4770,8 @@ function renderUnpostedCost() {
   const _kpiRow = document.querySelector('#page-unposted-cost .kpi-row');
   if (_kpiRow) _kpiRow.style.display = showScorecards(view) ? '' : 'none';
   // Canada: built only from estimatedvsactual (no JPA). Period = ETD/ETA column.
-  const filtered   = filterByDate(caEvaJobsPool(), pageId);
+  // Only jobs whose ETD/ETA New is on or before today − 7 days (cost has had 7 days to be posted)
+  const filtered   = filterByDate(caEvaJobsPool(), pageId).filter(r => caEtdEtaNewAtLeastDaysAgo(r, 7));
   populateFilters(pageId, filtered);
   const filteredDD = applyAdditionalFilters(applyDropdownFilters(filtered, pageId), pageId);
   // Same as USA: a job is flagged when the SUM of its charge lines' Unposted Cost is > 0
