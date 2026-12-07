@@ -2314,7 +2314,8 @@ async function caOpenEvaDrill(jobRecs, title, sub, kind) {
       const d = await resp.json().catch(() => ({ error: 'HTTP ' + resp.status }));
       if (!resp.ok || d.error) throw new Error(d.error || ('HTTP ' + resp.status));
       const page = d.documents || [];
-      rows.push(...page.filter(c => String(c.financialLockDate ?? '').trim() === ''));   // Financial Lock done → not unbilled / unposted
+      // Financial Lock done, or no ETD/ETA (Fallback) date → not unbilled / unposted (same rule as /api/mongo-batch)
+      rows.push(...page.filter(c => String(c.financialLockDate ?? '').trim() === '' && String(c.etdEta ?? '').trim() !== ''));
       if (page.length < PAGE) break;
     }
   } catch (e) {

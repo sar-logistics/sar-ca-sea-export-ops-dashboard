@@ -66,10 +66,13 @@ function sumEvaByJob(evaRows) {
       byJob.set(job, t);
     }
     // USA naming first (unpostedCost), Canada sheet naming as fallback (unbilledCost).
-    // Financial Lock done → the line has no unbilled revenue and no unposted cost.
-    const finLocked = String(e.financialLockDate ?? '').trim() !== '';
-    const rev  = finLocked ? 0 : toNum(e.unbilledRevenue);
-    const cost = finLocked ? 0 : toNum(e.unpostedCost !== undefined && e.unpostedCost !== '' ? e.unpostedCost : e.unbilledCost);
+    // Financial Lock done, or no ETD/ETA (Fallback) date (etdEta, sheet column Z)
+    // → the line has no unbilled revenue and no unposted cost.
+    const finLocked  = String(e.financialLockDate ?? '').trim() !== '';
+    const noFallback = String(e.etdEta ?? '').trim() === '';
+    const skip = finLocked || noFallback;
+    const rev  = skip ? 0 : toNum(e.unbilledRevenue);
+    const cost = skip ? 0 : toNum(e.unpostedCost !== undefined && e.unpostedCost !== '' ? e.unpostedCost : e.unbilledCost);
     t.unbilledRevenue += rev;
     t.unbilledCost    += cost;
     t.lines++;
