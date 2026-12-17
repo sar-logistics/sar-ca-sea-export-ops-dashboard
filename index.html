@@ -1159,6 +1159,22 @@ tr:hover td:first-child,tr:hover td.col-grand{background:#f8fbff}
         </div>
       </div><!-- /sec-performance-body -->
 
+      <div class="nav-section-divider"></div>
+
+      <!-- Job Profitability: GP% = Profit ÷ Revenue (same rules as the Internal Audit dashboard) -->
+      <div class="nav-section-hdr pendency" id="sec-profitability-hdr" onclick="toggleSection('profitability')">
+        <i class="ti ti-chart-line" style="font-size:10px"></i>Job Profitability
+        <i class="ti ti-chevron-down sec-chev"></i>
+      </div>
+      <div class="nav-section-body" id="sec-profitability-body">
+        <div class="nav-item" data-tooltip="Jobs whose GP% is below 0%" onclick="caGpMode='loss';setPage('low-profit','Jobs with Losses','Job Profitability',this)">
+          <i class="ti ti-trending-down"></i><span class="nav-item-label">Jobs with Losses</span><span class="nav-badge hidden" id="badge-gp-loss">0</span>
+        </div>
+        <div class="nav-item" data-tooltip="Jobs whose GP% is from 0% to under 5%" onclick="caGpMode='low';setPage('low-profit','Jobs with Profit 0% to 5%','Job Profitability',this)">
+          <i class="ti ti-percentage"></i><span class="nav-item-label">Jobs with Profit 0% to 5%</span><span class="nav-badge hidden" id="badge-gp-low">0</span>
+        </div>
+      </div><!-- /sec-profitability-body -->
+
       </div><!-- /sidebar-nav-scroll -->
       </div><!-- /sidebar-main-col -->
       </div><!-- /sidebar-body-row -->
@@ -1959,11 +1975,11 @@ tr:hover td:first-child,tr:hover td.col-grand{background:#f8fbff}
         </div>
         <div class="kpi-row">
           <div class="kpi blue"><div class="kpi-top"><i class="kpi-icon-sm ti ti-chart-bar blue"></i><span class="kpi-lbl">Total Jobs</span></div><div class="kpi-val blue" id="kv-lp-total">—</div><div class="kpi-sub" id="kv-lp-period">All jobs in period</div></div>
-          <div class="kpi orange"><div class="kpi-top"><span class="kpi-dot orange"></span><span class="kpi-lbl">Job Profit is &lt; 3%</span></div><div class="kpi-val orange" id="kv-lp-flagged">—</div><div class="kpi-sub">Margin % formula pending</div></div>
+          <div class="kpi orange"><div class="kpi-top"><span class="kpi-dot orange"></span><span class="kpi-lbl" id="kl-lp-flagged">Jobs with Losses</span></div><div class="kpi-val orange" id="kv-lp-flagged">—</div><div class="kpi-sub" id="ks-lp-flagged">GP% below 0%</div></div>
           <div class="kpi red"><div class="kpi-top"><i class="kpi-icon-sm ti ti-percentage red"></i><span class="kpi-lbl">% of such jobs</span></div><div class="kpi-val red" id="kv-lp-pct">—</div><div class="kpi-sub" id="kv-lp-pct-sub">% of total jobs</div></div>
         </div>
         <div class="sec-hd">
-          <div class="sec-title">Branch › Job Owner — Job profit &lt; 3%</div>
+          <div class="sec-title" id="st-low-profit">Branch › Job Owner — Jobs with Losses</div>
           <div style="display:flex;align-items:center;gap:6px">
             <div class="sec-ct" id="sc-low-profit">Loading…</div>
             <div style="width:1px;height:14px;background:var(--border);margin:0 2px"></div>
@@ -4856,7 +4872,30 @@ function _renderJPAFlaggedReport(pageId, s, flagLabel, label, view, cols, filter
   caCellFmt = null;
 }
 
-// ── RENDER: Jobs Having Job Profit < 3% ──────────────────────
+// ── RENDER: Job Profitability (Jobs with Losses / Jobs with Profit 0% to 5%) ──
+// Same rules as the Internal Audit dashboard's SAR Canada Job Profitability:
+//   Financial Lock done → Revenue = Billed Revenue (C), Cost = Posted Cost (G)
+//   not done           → Revenue = max(Provisional Revenue A, Unbilled Revenue D),
+//                         Cost    = max(Provisional Cost E,    Unposted Cost H)
+//   GP = Revenue − Cost; GP% = GP ÷ Revenue × 100 (no GP% when Revenue ≤ 0).
+// D / H are the JPA values (jpaUnbilledRevenue / jpaUnpostedCost): unbilledRevenue / unpostedCost on the
+// records are replaced by the estimatedvsactual sums in /api/mongo-batch.
+let caGpMode = 'loss';   // 'loss' = Jobs with Losses, 'low' = Jobs with Profit 0% to 5% (set by the sidebar)
+function caGpOf(r) {
+  const n = v => { const x = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, '')); return isNaN(x) ? 0 : x; };
+  const flDone = String(r.financialLockDate || r.financialLock || '').trim() !== '';
+  const D = r.jpaUnbilledRevenue !== undefined ? r.jpaUnbilledRevenue : r.unbilledRevenue;
+  const H = r.jpaUnpostedCost    !== undefined ? r.jpaUnpostedCost    : r.unpostedCost;
+  const income  = flDone ? n(r.billedRevenue) : Math.max(n(r.provisionalRevenue), n(D));
+  const expense = flDone ? n(r.postedCost)    : Math.max(n(r.provisionalCost),    n(H));
+  const profit  = income - expense;
+  r.gpIncome  = Math.round(income * 100) / 100;
+  r.gpExpense = Math.round(expense * 100) / 100;
+  r.gpProfit  = Math.round(profit * 100) / 100;
+  r.gpPct     = income > 0 ? profit / income * 100 : null;
+  r.gpBasis   = flDone ? 'Billed − Posted (FL done)' : 'Provisional / Unbilled (FL not done)';
+  return { income, expense, profit, pct: r.gpPct };
+}
 function renderLowProfit() {
   const pageId = 'low-profit';
   const { cols, label, view } = getColumns(pageId);
@@ -4868,27 +4907,33 @@ function renderLowProfit() {
   populateFilters(pageId, filtered);
   const filteredDD = applyAdditionalFilters(applyDropdownFilters(filtered, pageId), pageId);
 
-  // USA (LogiSys/JPA schema) has no stored Margin % column, and how to derive
-  // one (which fields, what formula) is still undecided - left pending per
-  // request rather than silently computing something that looks like a real
-  // "0 flagged, 100% healthy" result when it isn't actually calculated at all.
-  const flaggedDD  = [];
+  // GP% per job (caGpOf); jobs with no revenue have no GP% and are left out of the totals
+  const gpJobs     = filteredDD.filter(r => caGpOf(r).pct !== null);
+  const lossDD     = gpJobs.filter(r => r.gpPct < 0);
+  const lowDD      = gpJobs.filter(r => r.gpPct >= 0 && r.gpPct < 5);
+  const isLoss     = caGpMode !== 'low';
+  const flaggedDD  = isLoss ? lossDD : lowDD;
+  const flagLabel  = isLoss ? 'Jobs with Losses' : 'Jobs with Profit 0% to 5%';
 
-  const totalJobs    = filteredDD.length;
+  const totalJobs    = gpJobs.length;
   const flaggedCount = flaggedDD.length;
+  const pct = totalJobs > 0 ? ((flaggedCount / totalJobs) * 100).toFixed(1) : '0.0';
 
-  // Scorecards — Total Jobs still works (no margin needed for that count);
-  // the margin-dependent flagged/pct scorecards show a clear pending state
   const kTotal = document.getElementById('kv-lp-total');
-  if (kTotal) { kTotal.textContent = totalJobs.toLocaleString(); kTotal.style.cursor='pointer'; kTotal.onclick=()=>openDrill(filteredDD,'Total Jobs',label,DV_COLS_LOW_PROFIT); }
+  if (kTotal) { kTotal.textContent = totalJobs.toLocaleString(); kTotal.style.cursor='pointer'; kTotal.onclick=()=>openDrill(gpJobs,'Total Jobs',label,DV_COLS_LOW_PROFIT); }
+  const kLbl = document.getElementById('kl-lp-flagged'); if (kLbl) kLbl.textContent = flagLabel;
+  const kSub = document.getElementById('ks-lp-flagged'); if (kSub) kSub.textContent = isLoss ? 'GP% below 0%' : 'GP% from 0% to under 5%';
   const kFlagged = document.getElementById('kv-lp-flagged');
-  if (kFlagged) { kFlagged.textContent = '—'; kFlagged.style.cursor='default'; kFlagged.onclick=null; kFlagged.title='Margin % not yet available - formula pending'; }
+  if (kFlagged) { kFlagged.textContent = flaggedCount.toLocaleString(); kFlagged.style.cursor='pointer'; kFlagged.title=''; kFlagged.onclick=()=>openDrill(flaggedDD,flagLabel,label,DV_COLS_LOW_PROFIT); }
   const kPct = document.getElementById('kv-lp-pct');
-  if (kPct) { kPct.textContent = 'Pending'; kPct.style.cursor='default'; kPct.onclick=null; kPct.title='Margin % not yet available - formula pending'; }
+  if (kPct) { kPct.textContent = pct+'%'; kPct.style.cursor='pointer'; kPct.title=''; kPct.onclick=()=>openDrill(flaggedDD,flagLabel,label,DV_COLS_LOW_PROFIT); }
   const kPeriod = document.getElementById('kv-lp-period'); if (kPeriod) kPeriod.textContent = label;
-  const kPctSub = document.getElementById('kv-lp-pct-sub'); if (kPctSub) kPctSub.textContent = 'Margin % formula pending';
-  const sc = document.getElementById('sc-low-profit'); if (sc) sc.textContent = totalJobs.toLocaleString()+' total · margin pending';
-  setBadge('low-profit', 0);
+  const kPctSub = document.getElementById('kv-lp-pct-sub'); if (kPctSub) kPctSub.textContent = flaggedCount+' of '+totalJobs+' jobs';
+  const st = document.getElementById('st-low-profit'); if (st) st.textContent = 'Branch › Job Owner — ' + flagLabel;
+  const sc = document.getElementById('sc-low-profit');
+  if (sc) sc.textContent = totalJobs.toLocaleString()+' total · '+flaggedCount.toLocaleString()+(isLoss ? ' below 0%' : ' from 0% to 5%');
+  setBadge('gp-loss', lossDD.length);
+  setBadge('gp-low',  lowDD.length);
 
   // Build flaggedMap only
   const flaggedMap = {};
@@ -5405,10 +5450,18 @@ const DV_COLS_OPEN_JOBS = [
 
 const DV_COLS_LOW_PROFIT = [
   { key:'shipmentId',          label:'Shipment ID'                        },
-  { key:'margin',              label:'Margin %',         num:true, pct:true },
-  { key:'actualProfit',        label:'Actual Profit',    num:true          },
-  { key:'billedRevenue',   label:'Revenue',          num:true          },
-  { key:'postedCost',      label:'Cost',             num:true          },
+  { key:'gpPct',               label:'GP %',             pct:true          },
+  { key:'gpIncome',            label:'Revenue',          num:true          },
+  { key:'gpExpense',           label:'Cost',             num:true          },
+  { key:'gpProfit',            label:'GP',               num:true          },
+  { key:'gpBasis',             label:'Basis'                              },
+  { key:'provisionalRevenue',  label:'Provisional Revenue (A)', num:true   },
+  { key:'billedRevenue',       label:'Billed Revenue (C)',      num:true   },
+  { key:'jpaUnbilledRevenue',  label:'Unbilled Revenue (D)',    num:true   },
+  { key:'provisionalCost',     label:'Provisional Cost (E)',    num:true   },
+  { key:'postedCost',          label:'Posted Cost (G)',         num:true   },
+  { key:'jpaUnpostedCost',     label:'Unposted Cost (H)',       num:true   },
+  { key:'financialLock',       label:'Financial Lock'                     },
   { key:'wipRevenue',          label:'WIP',              num:true          },
   { key:'accrualCost',         label:'Accrual',          num:true          },
   { key:'location',            label:'Branch'                             },
