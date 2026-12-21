@@ -4873,27 +4873,23 @@ function _renderJPAFlaggedReport(pageId, s, flagLabel, label, view, cols, filter
 }
 
 // ── RENDER: Job Profitability (Jobs with Losses / Jobs with Profit 0% to 5%) ──
-// Same rules as the Internal Audit dashboard's SAR Canada Job Profitability:
+// GP rules (agreed 21 Dec 2026):
 //   Financial Lock done → Revenue = Billed Revenue (C), Cost = Posted Cost (G)
-//   not done           → Revenue = max(Provisional Revenue A, Unbilled Revenue D),
-//                         Cost    = max(Provisional Cost E,    Unposted Cost H)
+//   not done           → Revenue = max(Provisional Revenue A, Billed Revenue C),
+//                         Cost    = max(Provisional Cost E,    Posted Cost G)
 //   GP = Revenue − Cost; GP% = GP ÷ Revenue × 100 (no GP% when Revenue ≤ 0).
-// D / H are the JPA values (jpaUnbilledRevenue / jpaUnpostedCost): unbilledRevenue / unpostedCost on the
-// records are replaced by the estimatedvsactual sums in /api/mongo-batch.
 let caGpMode = 'loss';   // 'loss' = Jobs with Losses, 'low' = Jobs with Profit 0% to 5% (set by the sidebar)
 function caGpOf(r) {
   const n = v => { const x = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, '')); return isNaN(x) ? 0 : x; };
   const flDone = String(r.financialLockDate || r.financialLock || '').trim() !== '';
-  const D = r.jpaUnbilledRevenue !== undefined ? r.jpaUnbilledRevenue : r.unbilledRevenue;
-  const H = r.jpaUnpostedCost    !== undefined ? r.jpaUnpostedCost    : r.unpostedCost;
-  const income  = flDone ? n(r.billedRevenue) : Math.max(n(r.provisionalRevenue), n(D));
-  const expense = flDone ? n(r.postedCost)    : Math.max(n(r.provisionalCost),    n(H));
+  const income  = flDone ? n(r.billedRevenue) : Math.max(n(r.provisionalRevenue), n(r.billedRevenue));
+  const expense = flDone ? n(r.postedCost)    : Math.max(n(r.provisionalCost),    n(r.postedCost));
   const profit  = income - expense;
   r.gpIncome  = Math.round(income * 100) / 100;
   r.gpExpense = Math.round(expense * 100) / 100;
   r.gpProfit  = Math.round(profit * 100) / 100;
   r.gpPct     = income > 0 ? profit / income * 100 : null;
-  r.gpBasis   = flDone ? 'Billed − Posted (FL done)' : 'Provisional / Unbilled (FL not done)';
+  r.gpBasis   = flDone ? 'Billed − Posted (FL done)' : 'max(Provisional, Billed) − max(Provisional, Posted) (FL not done)';
   return { income, expense, profit, pct: r.gpPct };
 }
 function renderLowProfit() {
