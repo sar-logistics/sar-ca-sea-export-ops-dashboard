@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { DB, requireAccess } from './_auth.js';
 
 // Canada Sea Ops — dashboard data route (same contract as the USA / Thailand mongo-batch.js)
 //   GET                                                     → { records, users, builtAt }
@@ -10,7 +11,6 @@ import { MongoClient } from 'mongodb';
 
 const uri    = process.env.MONGO_URI;
 const SECRET = process.env.BATCH_SECRET;
-const DB     = process.env.MONGO_DB || undefined;   // undefined → database in the URI (sar-ca-ops)
 const COLS   = { Export: 'ca_ops_export', Import: 'ca_ops_import',                  // SEA EXPORT / SEA IMPORT
                  AirExport: 'ca_ops_air_export', AirImport: 'ca_ops_air_import',     // AIR EXPORT / AIR IMPORT
                  RoadExport: 'ca_ops_road_export',                                   // ROAD EXPORT
@@ -51,9 +51,13 @@ const round2 = n => Math.round(n * 100) / 100;
 
 const evaDirection = lob => { const u = String(lob || '').toUpperCase(); return /^GEN/.test(u) ? 'General' : /EXP/.test(u) ? 'Export' : /IMP/.test(u) ? 'Import' : ''; };
 
+// Commission charges are left out of every report. Same rule as isCommission() in index.html.
+const isCommission = e => /^(tank\s+(agency\s+)?)?commission(\s+charges?)?$/i.test(String(e.charge ?? '').trim());
+
 function sumEvaByJob(evaRows) {
   const byJob = new Map();
   for (const e of evaRows) {
+    if (isCommission(e)) continue;
     const job = String(e.jobNo ?? '').trim();
     if (!job) continue;
     let t = byJob.get(job);
@@ -149,7 +153,7 @@ async function buildCache(db) {
   const roadExp  = await db.collection(COLS.RoadExport).find({}).toArray(); // ROAD EXPORT (direction Export)
   const userDocs = await db.collection('users').find({}).toArray();
   const evaRows  = await db.collection(EVA_COLLECTION)
-    .find({}, { projection: { _id: 0, jobNo: 1, unbilledRevenue: 1, unbilledCost: 1, unpostedCost: 1, lob: 1, lob2: 1, direction: 1,
+    .find({}, { projection: { _id: 0, jobNo: 1, charge: 1, unbilledRevenue: 1, unbilledCost: 1, unpostedCost: 1, lob: 1, lob2: 1, direction: 1,
                                etdEtaNew: 1, etdEta: 1, ataAtd: 1, jobDate: 1, location: 1, jobOwner: 1, operationLockDate: 1,
                                organization: 1, salesPerson: 1, sourceYear: 1, financialLockDate: 1 } }).toArray();
   const all      = [...expDocs, ...impDocs, ...airExp, ...airImp, ...roadExp, ...genDocs];
@@ -158,6 +162,11 @@ async function buildCache(db) {
   const evaLast  = await db.collection(EVA_COLLECTION).find({ syncedAt: { $exists: true } }, { projection: { _id: 0, syncedAt: 1 } })
                      .sort({ syncedAt: -1 }).limit(1).toArray();
   const dataRefreshedAt = { jobs: maxIso(all), estimatedVsActual: evaLast[0] ? String(evaLast[0].syncedAt) : '' };
+  // When the newest data arrived: the same rule as api/last-updated.js, which the page compares it with
+  const newest = await Promise.all([...Object.values(COLS), EVA_COLLECTION].map(name =>
+    db.collection(name).find({}, { projection: { _id: 1, syncedAt: 1 } }).sort({ _id: -1 }).limit(1).next()));
+  const times = newest.filter(Boolean).map(d => { const t = new Date(d.syncedAt).getTime(); return isNaN(t) ? (d._id && d._id.getTimestamp ? d._id.getTimestamp().getTime() : NaN) : t; }).filter(t => !isNaN(t));
+  const lastSyncAt = times.length ? new Date(Math.max(...times)).toISOString() : null;
   const evaByJob = sumEvaByJob(evaRows);
   const evaJobs  = evaJobSummaries(evaByJob);
   const amounts  = applyEvaAmounts(all, evaByJob);
@@ -166,7 +175,7 @@ async function buildCache(db) {
     `amounts from ${amounts.source} (${evaRows.length} charge lines, ${amounts.matched} jobs matched, ${amounts.evaOnly.length} only in ${EVA_COLLECTION})`);
   cache = {
     payload: { records, users: userDocs, amountsSource: amounts.source, evaJobsMatched: amounts.matched,
-               evaOnlyRecords: amounts.evaOnly.map(compact), evaJobs: evaJobs.map(compact), dataRefreshedAt },
+               evaOnlyRecords: amounts.evaOnly.map(compact), evaJobs: evaJobs.map(compact), dataRefreshedAt, lastSyncAt },
     builtAt: new Date().toISOString()
   };
   return cache;
@@ -210,10 +219,13 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     if (req.query && req.query.ping) return res.status(200).json({ ok: true });
+    res.setHeader('Cache-Control', 'no-store');
     try {
+      const c = await getClient();
+      if (!await requireAccess(c, req, res)) return;
       const force = req.query && req.query.forceRefresh === '1';
       if (force || !cache.payload || !cache.builtAt || (Date.now() - new Date(cache.builtAt)) > TTL_MS) {
-        await buildCache((await getClient()).db(DB));
+        await buildCache(c.db(DB));
         res.setHeader('X-Cache', 'MISS');
       } else {
         res.setHeader('X-Cache', 'HIT');
