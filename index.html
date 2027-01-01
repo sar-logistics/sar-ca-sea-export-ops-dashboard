@@ -2088,7 +2088,7 @@ tr:hover td:first-child,tr:hover td.col-grand{background:#f8fbff}
           <div class="kpi orange">
             <div class="kpi-top"><span class="kpi-dot orange"></span><span class="kpi-lbl">Count of Unbilled Revenue</span></div>
             <div class="kpi-val orange" id="kv-ur-flagged">—</div>
-            <div class="kpi-sub">Unbilled Revenue ≠ 0</div>
+            <div class="kpi-sub" id="kv-ur-rule">Unbilled Revenue ≠ 0, ETD/ETA on or before today − 3</div>
           </div>
         </div>
         <div class="sec-hd">
@@ -2212,7 +2212,7 @@ tr:hover td:first-child,tr:hover td.col-grand{background:#f8fbff}
           <div class="kpi orange">
             <div class="kpi-top"><span class="kpi-dot orange"></span><span class="kpi-lbl">Count of Unposted Cost</span></div>
             <div class="kpi-val orange" id="kv-uc-flagged">—</div>
-            <div class="kpi-sub">Unposted Cost ≠ 0</div>
+            <div class="kpi-sub" id="kv-uc-rule">Unposted Cost ≠ 0, ETD/ETA on or before today − 7</div>
           </div>
         </div>
         <div class="sec-hd">
@@ -5287,7 +5287,14 @@ function getColumnsFromRecords(records, pageId, view) {
   return cols;
 }
 
+// "Unbilled Revenue ≠ 0, ETD/ETA on or before 29 Dec 2026 (today − 3)": redrawn with the page, so the date moves daily
+function caRuleLine(s, name, days) {
+  const el = document.getElementById('kv-' + s + '-rule'), d = new Date();
+  d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - days);
+  if (el) el.textContent = name + ' ≠ 0, ETD/ETA on or before ' + fmtDate(d) + ' (today − ' + days + ')';
+}
 function renderUnbilledRev() {
+  caRuleLine('ur', 'Unbilled Revenue', 3);
   const pageId = 'unbilled-rev';
   const { cols, label, view } = getColumns(pageId);
   const _kpiRow = document.querySelector('#page-unbilled-rev .kpi-row');
@@ -5303,6 +5310,7 @@ function renderUnbilledRev() {
 }
 
 function renderUnpostedCost() {
+  caRuleLine('uc', 'Unposted Cost', 7);
   const pageId = 'unposted-cost';
   const { cols, label, view } = getColumns(pageId);
   const _kpiRow = document.querySelector('#page-unposted-cost .kpi-row');
@@ -10399,8 +10407,8 @@ function renderOrgChart() {
           <div class="gd-step"><h4>3.1 Where the reports are</h4><p>Open them from the menu on the left. The next steps show what each one is for.</p><a href="/guide-r-menu.jpg?v=cd889dc6" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-menu.jpg?v=cd889dc6" loading="lazy" alt="Where the reports are"></a></div>
           <div class="gd-step"><h4>3.2 Total Jobs Created</h4><p>Shows every job created in the period.</p><a href="/guide-r-total.jpg?v=3ff27024" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-total.jpg?v=3ff27024" loading="lazy" alt="Total Jobs Created"></a></div>
           <div class="gd-step"><h4>3.3 Open Jobs</h4><p>Shows jobs where the Operation Lock is not done yet.</p><a href="/guide-r-lock.jpg?v=887a47f9" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-lock.jpg?v=887a47f9" loading="lazy" alt="Open Jobs"></a></div>
-          <div class="gd-step"><h4>3.4 Unbilled Revenue</h4><p>Shows jobs with revenue still to be billed.</p><a href="/guide-r-ub.jpg?v=cb3f659e" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-ub.jpg?v=cb3f659e" loading="lazy" alt="Unbilled Revenue"></a></div>
-          <div class="gd-step"><h4>3.5 Unposted Cost</h4><p>Shows jobs with cost still to be posted.</p><a href="/guide-r-uc.jpg?v=faf9b573" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-uc.jpg?v=faf9b573" loading="lazy" alt="Unposted Cost"></a></div>
+          <div class="gd-step"><h4>3.4 Unbilled Revenue</h4><p>Shows jobs with revenue still to be billed.</p><a href="/guide-r-ub.jpg?v=a31de67a" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-ub.jpg?v=a31de67a" loading="lazy" alt="Unbilled Revenue"></a></div>
+          <div class="gd-step"><h4>3.5 Unposted Cost</h4><p>Shows jobs with cost still to be posted.</p><a href="/guide-r-uc.jpg?v=5d15e89d" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-uc.jpg?v=5d15e89d" loading="lazy" alt="Unposted Cost"></a></div>
           <div class="gd-step"><h4>3.6 Jobs with Losses</h4><p>Shows jobs whose gross profit (GP%) is below 0%.</p><a href="/guide-r-loss.jpg?v=cb1d518d" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-loss.jpg?v=cb1d518d" loading="lazy" alt="Jobs with Losses"></a></div>
           <div class="gd-step"><h4>3.7 Jobs with Profit 0% to 5%</h4><p>Shows jobs whose gross profit is from 0% to under 5%.</p><a href="/guide-r-low.jpg?v=885a4520" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-r-low.jpg?v=885a4520" loading="lazy" alt="Jobs with Profit 0% to 5%"></a></div>
           <div class="gd-step"><h4>3.8 See the job owners</h4><p>Each row is a branch. Click the arrow beside it to see its job owners, or click <b>Expand All</b> to open every row.</p><a href="/guide-report.jpg?v=1122cc98" target="_blank" rel="noopener" title="Open the picture in full size"><img src="/guide-report.jpg?v=1122cc98" loading="lazy" alt="See the job owners"></a></div>
